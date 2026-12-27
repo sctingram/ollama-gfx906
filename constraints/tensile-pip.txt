@@ -1,0 +1,15 @@
+# Exact versions for the pip installs that rocBLAS's CMake runs in its
+# Tensile virtualenv (shared/tensile/requirements.txt at rocm-7.2.1 lists
+# pyyaml, msgpack, joblib and rich without versions). Applied via
+# PIP_CONSTRAINT in the rocblas-builder stage.
+PyYAML==6.0.2
+msgpack==1.1.0
+joblib==1.4.2
+rich==13.9.4
+markdown-it-py==3.0.0
+mdurl==0.1.2
+Pygments==2.18.0
+# Build backend pip fetches into its isolated build environment when it
+# installs shared/tensile from source (PIP_CONSTRAINT applies there too).
+setuptools==75.6.0
+wheel==0.45.1
