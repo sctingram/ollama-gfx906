@@ -6,6 +6,7 @@ This tool NEVER calls the stable 11434 port. Run when all other GPU jobs are idl
 import json
 import pathlib
 import statistics
+import subprocess
 import sys
 import urllib.request
 
@@ -37,12 +38,18 @@ for i in range(3):
     results.append(entry)
     print(json.dumps(entry), flush=True)
 
+ps = subprocess.run(['docker', 'exec', 'ollama-gfx906-test', 'ollama', 'ps'],
+                    text=True, capture_output=True).stdout
+warmed = statistics.mean(x['generation_tps'] for x in results[1:])
+reference = statistics.mean(baseline['generation_tps'][1:])
 summary = {
     'url': url, 'model': model, 'results': results,
-    'warmed_generation_mean_tps': statistics.mean(x['generation_tps'] for x in results[1:]),
-    'stable_warmed_generation_mean_tps': statistics.mean(baseline['generation_tps'][1:]),
-    'baseline_note': 'Prior user-supplied numbers, not contemporaneous samples',
-    'full_offload': 'Check manually with docker exec ollama-gfx906-test ollama ps',
+    'warmed_generation_mean_tps': warmed,
+    'reference_warmed_generation_mean_tps': reference,
+    'ratio_to_reference': warmed / reference,
+    'reference_note': 'User-supplied ollama-mi50 numbers, not measured in the same session',
+    'full_offload': '100% GPU' in ps,
+    'ollama_ps': ps,
 }
 print(json.dumps(summary, indent=2))
 output = BASE.parent / 'results'; output.mkdir(exist_ok=True)

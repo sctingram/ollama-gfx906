@@ -1,0 +1,33 @@
+# versions.lock: every input to the ollama-gfx906 build.
+#
+# Source commits below were checked against GitHub on 2026-12-27:
+#   ollama/ollama        refs/tags/v0.40.21 -> e0e730131950d51c7a75b4381237212d9d1652e1
+#   ggml-org/llama.cpp   refs/tags/b12973   -> 59b716523f1ba73be12a9f0f51eb4c072b7fa523
+#   (b12973 is the value of LLAMA_CPP_VERSION at that Ollama commit.)
+#
+# Image digests and tool checksums are empty until scripts/resolve-locks.sh
+# runs once on the Docker host. Review the diff it produces and commit it.
+# build.sh refuses to build while any value is unresolved.
+
+OLLAMA_VERSION=0.40.21
+OLLAMA_TAG=v0.40.21
+OLLAMA_COMMIT=e0e730131950d51c7a75b4381237212d9d1652e1
+LLAMA_CPP_TAG=b12973
+LLAMA_CPP_COMMIT=59b716523f1ba73be12a9f0f51eb4c072b7fa523
+
+ROCM_VERSION=7.2.1
+AMDGPU_TARGETS=gfx906
+
+# Official image: supplies /usr/bin/ollama and the CPU payload (llama-server,
+# libggml-base, libggml-cpu-*). Its GPU directories are discarded.
+OFFICIAL_IMAGE=docker.io/ollama/ollama:0.40.21
+# Same builder image upstream uses for its rocm_v7_2 stage at v0.40.21.
+BUILDER_IMAGE=docker.io/rocm/dev-almalinux-8:7.2.1-complete
+# Same base as the official final stage.
+RUNTIME_IMAGE=docker.io/library/ubuntu:24.04
+
+# Same tool versions as upstream's Dockerfile at v0.40.21.
+CMAKE_VERSION=3.31.2
+CMAKE_SHA256=
+NINJA_VERSION=1.12.1
+NINJA_SHA256=
