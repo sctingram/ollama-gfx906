@@ -33,7 +33,7 @@ echo "Source commits verified: ollama $OLLAMA_TAG, llama.cpp $LLAMA_CPP_TAG"
 
 declare -A updates=()
 image_digest() {
-  docker buildx imagetools inspect "$1" | awk '/^Digest:/ {print $2; exit}'
+  docker buildx imagetools inspect "$1" | awk '/^Digest:/ {if (!found++) print $2}'
 }
 for v in OFFICIAL_IMAGE BUILDER_IMAGE RUNTIME_IMAGE; do
   ref="${!v}"; tag_ref="${ref%@*}"

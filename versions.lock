@@ -20,14 +20,14 @@ AMDGPU_TARGETS=gfx906
 
 # Official image: supplies /usr/bin/ollama and the CPU payload (llama-server,
 # libggml-base, libggml-cpu-*). Its GPU directories are discarded.
-OFFICIAL_IMAGE=docker.io/ollama/ollama:0.40.21
+OFFICIAL_IMAGE=docker.io/ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
 # Same builder image upstream uses for its rocm_v7_2 stage at v0.40.21.
-BUILDER_IMAGE=docker.io/rocm/dev-almalinux-8:7.2.1-complete
+BUILDER_IMAGE=docker.io/rocm/dev-almalinux-8:7.2.1-complete@sha256:89e65aeba537c54537b79502fd4facdbdf6921546d5e80ab3973d2c9779b95b5
 # Same base as the official final stage.
-RUNTIME_IMAGE=docker.io/library/ubuntu:24.04
+RUNTIME_IMAGE=docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # Same tool versions as upstream's Dockerfile at v0.40.21.
 CMAKE_VERSION=3.31.2
-CMAKE_SHA256=
+CMAKE_SHA256=fd76a2201de23a5cb392f2d2abe3a0aa40d4870c39fd92ed52c896daf55e4aa1
 NINJA_VERSION=1.12.1
-NINJA_SHA256=
+NINJA_SHA256=6f98805688d19672bd699fbbfa2c2cf0fc054ac3df1f0e6a47664d963d530255
