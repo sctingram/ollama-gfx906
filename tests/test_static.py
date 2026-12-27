@@ -72,10 +72,48 @@ class Layout(unittest.TestCase):
         self.assertIn('FETCHCONTENT_SOURCE_DIR_LLAMA_CPP', build)
         self.assertIn('--component llama-server', build)
 
-    def test_gfx906_tensile_files_kept(self):
+    def test_stock_rocblas_is_not_trusted_for_gfx906(self):
+        # Stock ROCm 7.2.1 rocBLAS has no gfx906 Tensile files; build-hip.sh
+        # must not require or prune them, and upstream's gfx90[06] rm is absent.
         build = text('scripts/build-hip.sh')
-        self.assertIn("! -name '*gfx906*' -delete", build)
+        self.assertNotIn('ROCm rocBLAS has no gfx906 Tensile files', build)
+        self.assertNotIn('-delete', build)
         self.assertNotRegex(text('Dockerfile'), r'rm .*gfx90\[06\]')
+
+    def test_rocblas_built_from_locked_source(self):
+        dockerfile = text('Dockerfile')
+        self.assertIn('FROM toolchain AS rocblas-builder', dockerfile)
+        self.assertIn('https://github.com/ROCm/rocm-libraries.git', dockerfile)
+        self.assertIn('"${ROCM_LIBRARIES_COMMIT}"', dockerfile)
+        self.assertIn('= "${ROCM_LIBRARIES_COMMIT}"', dockerfile)  # HEAD verified
+        self.assertIn('= "${MSGPACK_CXX_COMMIT}"', dockerfile)
+        self.assertIn('PIP_CONSTRAINT=/work/constraints/tensile-pip.txt', dockerfile)
+        self.assertIn('COPY --from=rocblas-builder /opt/rocblas-gfx906/', dockerfile)
+        self.assertIn('overlay-rocblas /opt/rocblas-gfx906 /export/lib/ollama/rocm_v7_2', dockerfile)
+        self.assertIn('/usr/share/ollama-gfx906/rocblas.sha256', dockerfile)
+        # Overlay runs after the HIP install that bundles the stock rocBLAS.
+        self.assertLess(dockerfile.index('build-hip /work/ollama'),
+                        dockerfile.index('overlay-rocblas /opt/rocblas-gfx906'))
+
+    def test_rocblas_build_options(self):
+        script = text('scripts/build-rocblas.sh')
+        for opt in ('-DGPU_TARGETS="$targets"', '-DBUILD_WITH_TENSILE=ON',
+                    '-DBUILD_WITH_HIPBLASLT=OFF', '-DTensile_LOGIC=asm_full',
+                    '-DTensile_LAZY_LIBRARY_LOADING=ON',
+                    '-DTensile_SEPARATE_ARCHITECTURES=ON',
+                    '-DBUILD_CLIENTS_TESTS=OFF'):
+            self.assertIn(opt, script)
+        self.assertIn('TensileLibrary_lazy_gfx906.dat', script)
+        self.assertIn('rocblas.sha256', script)
+
+    def test_overlay_and_validation_use_manifest(self):
+        overlay = text('scripts/overlay-rocblas.sh')
+        self.assertIn('librocblas.so.5', overlay)
+        self.assertIn('NEEDED', overlay)
+        self.assertIn('sha256sum --quiet -c "$manifest"', overlay)
+        validate = text('scripts/validate-image.sh')
+        self.assertIn('sha256sum --quiet -c "$rocblas_manifest"', validate)
+        self.assertIn('TensileLibrary_lazy_gfx906.dat', validate)
 
     def test_runtime_settings(self):
         dockerfile = text('Dockerfile')
@@ -100,6 +138,31 @@ class Locks(unittest.TestCase):
             self.assertRegex(values[key], r'^[\w./-]+:[\w.-]+(@sha256:[0-9a-f]{64})?$')
         for key in ('CMAKE_SHA256', 'NINJA_SHA256'):
             self.assertRegex(values[key], r'^([0-9a-f]{64})?$')
+
+    def test_rocblas_lock_values(self):
+        values = lock()
+        self.assertEqual(values['ROCM_LIBRARIES_TAG'], 'rocm-' + values['ROCM_VERSION'])
+        for key in ('ROCM_LIBRARIES_COMMIT', 'MSGPACK_CXX_COMMIT'):
+            self.assertRegex(values[key], r'^[0-9a-f]{40}$')
+        self.assertRegex(values['ROCBLAS_VERSION'], r'^5\.\d+\.\d+$')  # ABI 5
+        self.assertRegex(values['ROCBLAS_GPU_TARGETS'], r'^gfx906(:xnack[+-])?$')
+        self.assertRegex(values['TENSILE_PYTHON_VERSION'], r'^3\.\d+$')
+        # Every lock key passed to the build is checked by resolve-locks.sh.
+        resolve = text('scripts/resolve-locks.sh')
+        for key in ('ROCM_LIBRARIES_TAG', 'ROCM_LIBRARIES_COMMIT', 'ROCBLAS_VERSION',
+                    'MSGPACK_CXX_TAG', 'MSGPACK_CXX_COMMIT'):
+            self.assertIn(key, resolve)
+
+    def test_tensile_pip_constraints_are_exact(self):
+        pins = [line for line in text('constraints/tensile-pip.txt').splitlines()
+                if line.strip() and not line.startswith('#')]
+        names = set()
+        for line in pins:
+            self.assertRegex(line, r'^[A-Za-z0-9_.-]+==[0-9][\w.]*$')
+            names.add(line.split('==')[0].lower())
+        # shared/tensile/requirements.txt at rocm-7.2.1, plus pip's build backend.
+        self.assertTrue({'pyyaml', 'msgpack', 'joblib', 'rich',
+                         'setuptools', 'wheel'} <= names)
 
     def test_every_build_arg_is_passed(self):
         args = set(re.findall(r'^ARG (\w+)', text('Dockerfile'), re.M))

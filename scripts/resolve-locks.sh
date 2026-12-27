@@ -29,7 +29,16 @@ got="$(curl -fsSL "https://raw.githubusercontent.com/ollama/ollama/$OLLAMA_COMMI
 [[ "$got" == "$LLAMA_CPP_TAG" ]] || fail "LLAMA_CPP_VERSION at $OLLAMA_COMMIT is $got, lock has $LLAMA_CPP_TAG"
 got="$(peeled_tag https://github.com/ggml-org/llama.cpp.git "$LLAMA_CPP_TAG")"
 [[ "$got" == "$LLAMA_CPP_COMMIT" ]] || fail "llama.cpp $LLAMA_CPP_TAG is $got, lock has $LLAMA_CPP_COMMIT"
-echo "Source commits verified: ollama $OLLAMA_TAG, llama.cpp $LLAMA_CPP_TAG"
+got="$(peeled_tag https://github.com/ROCm/rocm-libraries.git "$ROCM_LIBRARIES_TAG")"
+[[ "$got" == "$ROCM_LIBRARIES_COMMIT" ]] \
+  || fail "rocm-libraries $ROCM_LIBRARIES_TAG is $got, lock has $ROCM_LIBRARIES_COMMIT"
+got="$(curl -fsSL "https://raw.githubusercontent.com/ROCm/rocm-libraries/$ROCM_LIBRARIES_COMMIT/projects/rocblas/CMakeLists.txt" \
+  | sed -n 's/.*set *( *VERSION_STRING "\([0-9.]*\)" *).*/\1/p' | head -n1)"
+[[ "$got" == "$ROCBLAS_VERSION" ]] || fail "rocBLAS at $ROCM_LIBRARIES_COMMIT is $got, lock has $ROCBLAS_VERSION"
+got="$(peeled_tag https://github.com/msgpack/msgpack-c.git "$MSGPACK_CXX_TAG")"
+[[ "$got" == "$MSGPACK_CXX_COMMIT" ]] || fail "msgpack-c $MSGPACK_CXX_TAG is $got, lock has $MSGPACK_CXX_COMMIT"
+echo "Source commits verified: ollama $OLLAMA_TAG, llama.cpp $LLAMA_CPP_TAG," \
+  "rocm-libraries $ROCM_LIBRARIES_TAG (rocBLAS $ROCBLAS_VERSION), msgpack-c $MSGPACK_CXX_TAG"
 
 declare -A updates=()
 image_digest() {

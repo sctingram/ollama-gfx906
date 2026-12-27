@@ -2,6 +2,7 @@
 # Build libggml-hip.so for gfx906 the way upstream builds its rocm_v7_2 runner,
 # then stage it with its ROCm 7.2.1 runtime dependencies under
 # <out>/lib/ollama/rocm_v7_2. Runs inside the hip-builder stage only.
+# rocBLAS is swapped for the gfx906 source build afterwards (overlay-rocblas.sh).
 set -Eeuo pipefail
 ollama_src="${1:?Ollama source directory required}"
 llama_src="${2:?llama.cpp source directory required}"
@@ -53,14 +54,10 @@ else
   echo 'WARNING: roc-obj-ls not found; code object architecture not checked' >&2
 fi
 
-# Keep the ROCm 7.2.1 Tensile files for gfx906 and arch-independent files;
-# drop every other architecture (upstream does the opposite for gfx900/gfx906).
-lib="$runner_dir/rocblas/library"
-[[ -d "$lib" ]] || { echo "ERROR: $lib missing" >&2; exit 1; }
-find "$lib" -type f -name '*gfx[0-9]*' ! -name '*gfx906*' -delete
-n="$(find "$lib" -type f -name '*gfx906*' | wc -l)"
-(( n > 0 )) || { echo 'ERROR: ROCm rocBLAS has no gfx906 Tensile files' >&2; exit 1; }
-echo "Kept $n gfx906 Tensile files ($(du -sh "$lib" | cut -f1))"
+# The stock ROCm 7.2.1 rocBLAS bundled above has no gfx906 Tensile files; the
+# Dockerfile replaces it with the gfx906 source build (overlay-rocblas.sh).
+[[ -d "$runner_dir/rocblas/library" ]] || {
+  echo "ERROR: $runner_dir/rocblas/library was not bundled" >&2; exit 1; }
 
 ls -l "$runner_dir"
 readelf -d "$runner_dir/libggml-hip.so" | grep -E 'NEEDED|RUNPATH|RPATH'

@@ -10,6 +10,7 @@ runner="$root/rocm_v7_2"
 backend="$runner/libggml-hip.so"
 kernels="$runner/rocblas/library"
 lock=/usr/share/ollama-gfx906/versions.lock
+rocblas_manifest=/usr/share/ollama-gfx906/rocblas.sha256
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 expected_version="$(sed -n 's/^OLLAMA_VERSION=//p' "$lock")"
@@ -37,6 +38,19 @@ num="$(find "$kernels" -type f -name '*gfx906*' 2>/dev/null | wc -l)"
 (( num > 0 )) || fail "no gfx906 Tensile files in $kernels"
 other="$(find "$kernels" -type f -name '*gfx[0-9]*' ! -name '*gfx906*' | wc -l)"
 (( other == 0 )) || fail "$other non-gfx906 Tensile files left in $kernels"
+# rocBLAS throws at the first GEMM without this index (stock ROCm 7.2.1 has none).
+[[ -s "$kernels/TensileLibrary_lazy_gfx906.dat" ]] || fail 'TensileLibrary_lazy_gfx906.dat missing'
+
+# The runner's rocBLAS must be exactly the gfx906 source build, not stock files.
+[[ -s "$rocblas_manifest" ]] || fail "$rocblas_manifest missing"
+(cd "$runner" && sha256sum --quiet -c "$rocblas_manifest") \
+  || fail 'runner rocBLAS does not match the gfx906 build manifest'
+listed="$(grep -c ' rocblas/library/' "$rocblas_manifest")"
+present="$(find "$kernels" -type f | wc -l)"
+(( listed == present )) || fail "$kernels has $present files, manifest lists $listed"
+rocblas_real="$(readlink -f "$runner/librocblas.so.5")"
+grep -q " $(basename "$rocblas_real")\$" "$rocblas_manifest" \
+  || fail "librocblas.so.5 -> $(basename "$rocblas_real"), which is not the gfx906 build"
 
 # Linkage as the runner sees it: Ollama starts llama-server with
 # LD_LIBRARY_PATH set to the lib root plus the selected runner directory.
@@ -63,4 +77,5 @@ grep -q "version is ${expected_version//./\\.}\$" <<<"$version" || fail "ollama 
 if (( num != 156 )); then
   echo "NOTE: $num gfx906 Tensile files (the ollama-mi50 reference reports 156)"
 fi
-printf 'Static validation OK: %s gfx906 Tensile files, rocBLAS ABI 5 from %s (not GPU-tested)\n' "$num" "$runner"
+printf 'Static validation OK: %s gfx906 Tensile files, source-built rocBLAS %s in %s (not GPU-tested)\n' \
+  "$num" "$(basename "$rocblas_real")" "$runner"

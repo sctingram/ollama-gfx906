@@ -13,9 +13,12 @@ for v in OFFICIAL_IMAGE BUILDER_IMAGE RUNTIME_IMAGE; do
   [[ "${!v:-}" =~ @sha256:[a-f0-9]{64}$ ]] \
     || fail "$v is not digest-locked ('${!v:-}'). Run: bash scripts/resolve-locks.sh"
 done
-for v in OLLAMA_COMMIT LLAMA_CPP_COMMIT; do
+for v in OLLAMA_COMMIT LLAMA_CPP_COMMIT ROCM_LIBRARIES_COMMIT MSGPACK_CXX_COMMIT; do
   [[ "${!v:-}" =~ ^[a-f0-9]{40}$ ]] || fail "$v must be a full git SHA"
 done
+[[ "${ROCBLAS_VERSION:-}" =~ ^5\.[0-9]+\.[0-9]+$ ]] || fail "ROCBLAS_VERSION must be ABI 5 (5.x.y)"
+[[ "${ROCBLAS_GPU_TARGETS:-}" =~ ^gfx906(:xnack[+-])?$ ]] || fail "ROCBLAS_GPU_TARGETS must be gfx906 only"
+[[ "${TENSILE_PYTHON_VERSION:-}" =~ ^3\.[0-9]+$ ]] || fail "TENSILE_PYTHON_VERSION must be 3.N"
 for v in CMAKE_SHA256 NINJA_SHA256; do
   [[ "${!v:-}" =~ ^[a-f0-9]{64}$ ]] || fail "$v is empty. Run: bash scripts/resolve-locks.sh"
 done
@@ -43,6 +46,11 @@ docker buildx build --load --progress=plain --platform linux/amd64 \
   --build-arg "LLAMA_CPP_COMMIT=$LLAMA_CPP_COMMIT" \
   --build-arg "ROCM_VERSION=$ROCM_VERSION" \
   --build-arg "AMDGPU_TARGETS=$AMDGPU_TARGETS" \
+  --build-arg "ROCM_LIBRARIES_COMMIT=$ROCM_LIBRARIES_COMMIT" \
+  --build-arg "ROCBLAS_VERSION=$ROCBLAS_VERSION" \
+  --build-arg "ROCBLAS_GPU_TARGETS=$ROCBLAS_GPU_TARGETS" \
+  --build-arg "MSGPACK_CXX_COMMIT=$MSGPACK_CXX_COMMIT" \
+  --build-arg "TENSILE_PYTHON_VERSION=$TENSILE_PYTHON_VERSION" \
   --build-arg "CMAKE_VERSION=$CMAKE_VERSION" \
   --build-arg "CMAKE_SHA256=$CMAKE_SHA256" \
   --build-arg "NINJA_VERSION=$NINJA_VERSION" \
@@ -54,6 +62,8 @@ docker buildx build --load --progress=plain --platform linux/amd64 \
 docker image inspect "$image" > "results/image-inspect-${stamp}.json"
 docker run --rm --pull never --entrypoint cat "$image" /usr/share/ollama-gfx906/payload.sha256 \
   > "results/payload-${stamp}.sha256"
-printf '\nBuilt %s (%s)\nEvidence: %s, results/image-inspect-%s.json, results/payload-%s.sha256\n' \
-  "$image" "$(docker image inspect -f '{{.Id}}' "$image")" "$log" "$stamp" "$stamp"
+docker run --rm --pull never --entrypoint cat "$image" /usr/share/ollama-gfx906/rocblas.sha256 \
+  > "results/rocblas-${stamp}.sha256"
+printf '\nBuilt %s (%s)\nEvidence: %s, results/image-inspect-%s.json, results/payload-%s.sha256, results/rocblas-%s.sha256\n' \
+  "$image" "$(docker image inspect -f '{{.Id}}' "$image")" "$log" "$stamp" "$stamp" "$stamp"
 printf 'Next: bash scripts/run-experimental.sh\n'

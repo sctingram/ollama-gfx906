@@ -4,6 +4,8 @@
 #   ollama/ollama        refs/tags/v0.40.21 -> e0e730131950d51c7a75b4381237212d9d1652e1
 #   ggml-org/llama.cpp   refs/tags/b12973   -> 59b716523f1ba73be12a9f0f51eb4c072b7fa523
 #   (b12973 is the value of LLAMA_CPP_VERSION at that Ollama commit.)
+#   ROCm/rocm-libraries refs/tags/rocm-7.2.1 -> dabb6df2b988f8eabed1e2fecefaaf4e818bc7ef
+#   msgpack/msgpack-c    refs/tags/cpp-3.0.1  -> 2c4f2b890ef1546fc022d270d11e657f6fc8022f
 #
 # Image digests and tool checksums are empty until scripts/resolve-locks.sh
 # runs once on the Docker host. Review the diff it produces and commit it.
@@ -17,6 +19,24 @@ LLAMA_CPP_COMMIT=59b716523f1ba73be12a9f0f51eb4c072b7fa523
 
 ROCM_VERSION=7.2.1
 AMDGPU_TARGETS=gfx906
+
+# rocBLAS + Tensile, built from source for gfx906. The ROCm 7.2.1 rocBLAS
+# in the builder image has no gfx906 Tensile files (first r1 build), and
+# upstream reports say its librocblas.so has no gfx906 code objects either.
+# Same monorepo tag AMD built ROCm 7.2.1 from; rocBLAS 5.2.0 = ABI 5.
+ROCM_LIBRARIES_TAG=rocm-7.2.1
+ROCM_LIBRARIES_COMMIT=dabb6df2b988f8eabed1e2fecefaaf4e818bc7ef
+ROCBLAS_VERSION=5.2.0
+# rocBLAS's own target id for gfx906 (its default list uses gfx906:xnack-);
+# the MI50 reports gfx906:sramecc+:xnack-, which these code objects cover.
+ROCBLAS_GPU_TARGETS=gfx906:xnack-
+# msgpack C++ headers for Tensile's msgpack loader; same tag as rocBLAS's
+# install.sh builds from source on RHEL-family systems.
+MSGPACK_CXX_TAG=cpp-3.0.1
+MSGPACK_CXX_COMMIT=2c4f2b890ef1546fc022d270d11e657f6fc8022f
+# Python for TensileCreateLibrary (AlmaLinux 8 AppStream package pythonX.Y).
+# Its pip dependencies are pinned in constraints/tensile-pip.txt.
+TENSILE_PYTHON_VERSION=3.12
 
 # Official image: supplies /usr/bin/ollama and the CPU payload (llama-server,
 # libggml-base, libggml-cpu-*). Its GPU directories are discarded.
