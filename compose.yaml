@@ -1,0 +1,19 @@
+# Alternative to scripts/run-experimental.sh; DO NOT start both.
+name: ollama-gfx906-experiment
+services:
+  ollama-gfx906:
+    image: ollama-gfx906:0.40.21-r1
+    container_name: ollama-gfx906-test
+    restart: 'no'
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - '991'
+    ports:
+      - '127.0.0.1:11435:11434'
+    volumes:
+      - gfx906_models:/models
+volumes:
+  gfx906_models:
+    name: ollama_gfx906_models

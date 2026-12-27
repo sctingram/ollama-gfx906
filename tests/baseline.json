@@ -1,0 +1,23 @@
+{
+  "provenance": "User-supplied baseline from ollama-mi50; not measured by this project",
+  "date": "2026-12 (reported)",
+  "image": "xxdoman/ollama-mi50:latest",
+  "ollama": "0.40.21",
+  "gpu": "AMD Instinct MI50 32GB (gfx906)",
+  "rocm": "7.2.1",
+  "rocblas_abi": "5.2",
+  "gfx906_kernel_file_count": 156,
+  "model": "qwen4:35b-a3b",
+  "context": 262144,
+  "kv_cache_type": "q4_0",
+  "flash_attention": true,
+  "parallel_requests": 1,
+  "gpu_offload": "100% reported by ollama ps",
+  "stable_port": 11434,
+  "generation_tps": [53.82815424836079,54.40493486762334,54.41405310939116],
+  "prompt_tps": [149.52273957988152,549.2547948459118,483.2242813671329],
+  "num_predict": 512,
+  "temperature": 0,
+  "seed": 42,
+  "prompt": "Explain how a computer CPU works in approximately 500 words."
+}
