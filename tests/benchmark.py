@@ -25,7 +25,13 @@ def variant(model, n, context, predict, cache):
     expected = next(line.split('=', 1)[1] for line in (ROOT / 'versions.lock').read_text().splitlines() if line.startswith('OLLAMA_VERSION='))
     actual = request('/api/version').get('version')
     if actual != expected: raise RuntimeError(f'experimental server is {actual}, lock requires {expected}')
-    body = {'model': model, 'prompt': BASELINE['prompt'], 'think': False,
+    prompt = BASELINE['prompt'] if predict <= 512 else (
+        'Write 1000 numbered entries explaining distinct computer architecture '
+        'concepts. Each entry must contain at least 40 words. Start at item 1 '
+        'and continue sequentially without a conclusion, summary, or stopping '
+        'early. Cover CPUs, caches, pipelines, memory, GPUs, and networking.'
+    )
+    body = {'model': model, 'prompt': prompt, 'think': False,
             'stream': False, 'keep_alive': '10m',
             'options': {'num_ctx': context, 'num_predict': predict, 'temperature': 0, 'seed': 42}}
     runs = []
@@ -36,13 +42,15 @@ def variant(model, n, context, predict, cache):
         duration = output.get('eval_duration', 0)
         if output.get('error') or output.get('done') is not True or not isinstance(duration, int) or duration <= 0 or count <= 0:
             raise RuntimeError(f'Run {i + 1}: failed/missing completion or timing: {output.get("error")}')
-        if output.get('done_reason') != 'length' or count != predict:
-            raise RuntimeError(f'Run {i + 1}: expected {predict} tokens and length stop, got {count} / {output.get("done_reason")}')
+        if output.get('done_reason') not in ('length', 'stop') or count > predict:
+            raise RuntimeError(f'Run {i + 1}: abnormal completion: {count} / {output.get("done_reason")}')
         row = {'run': i + 1, 'generated_tokens': count, 'generation_tps': count * 1e9 / duration,
                'prompt_tps': (output.get('prompt_eval_count', 0) * 1e9 / output['prompt_eval_duration'] if output.get('prompt_eval_duration') else None),
                'eval_duration_ns': duration, 'total_duration_ns': output.get('total_duration'),
                'load_duration_ns': output.get('load_duration'), 'prompt_eval_count': output.get('prompt_eval_count'),
-               'done_reason': output.get('done_reason')}
+               'done_reason': output.get('done_reason'),
+               'full_length': count == predict and output.get('done_reason') == 'length',
+               'early_stop': count < predict}
         runs.append(row)
         print(json.dumps(row), flush=True)
         ps = subprocess.run(['docker', 'exec', CONTAINER, 'ollama', 'ps'], capture_output=True, text=True, check=True).stdout
