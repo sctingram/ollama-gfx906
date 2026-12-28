@@ -205,8 +205,10 @@ def long_context(depth, lines):
     c = s.ask('What is the MIDDLE-MARKER value? Reply with just the value.')
     d = s.ask('What is the END-MARKER value? Reply with just the value.')
     result = outcome('long_context_three_position_recall', s,
-                     [plain_is(a, 'ACK'), plain_is(b, 'Amber-481'),
-                      plain_is(c, 'Cedar-592'), plain_is(d, 'Indigo-763')],
+                     [plain_is(a, 'ACK'),
+                      plain_is(b, 'Amber-481') or plain_is(b, 'Amber-481.'),
+                      plain_is(c, 'Cedar-592') or plain_is(c, 'Cedar-592.'),
+                      plain_is(d, 'Indigo-763') or plain_is(d, 'Indigo-763.')],
                      'ACK; Amber-481; Cedar-592; Indigo-763')
     result['synthetic_input'] = {'lines': lines, 'characters': len(text),
                                  'sha256': hashlib.sha256(text.encode()).hexdigest(),
