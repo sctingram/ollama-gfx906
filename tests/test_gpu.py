@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Live GPU smoke test against the EXPERIMENTAL server only (127.0.0.1:11435).
-
-Checks: version, model presence, a short generation, 100% GPU in `ollama ps`,
-that the runner process mapped libggml-hip/librocblas from rocm_v7_2, and that
-the server log reports a gfx906 device. Never contacts port 11434.
-"""
+"""GPU smoke test of experimental port 11435 ONLY; handles thinking models."""
 import argparse
 import json
 import pathlib
@@ -38,53 +33,51 @@ def docker_exec(script):
                           check=True, text=True, capture_output=True).stdout
 
 
+def validate_generation(reply):
+    if reply.get('error') or reply.get('done') is not True:
+        raise RuntimeError(f'invalid generation response: {reply.get("error") or reply}')
+    if not reply.get('response') and not reply.get('thinking'):
+        raise RuntimeError('generation has neither response nor thinking')
+    if (reply.get('eval_count') or 0) < 1 or (reply.get('eval_duration') or 0) <= 0:
+        raise RuntimeError('generation had no output tokens or valid timing')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', default='qwen3.5:9b')
     parser.add_argument('--require-full-offload', action='store_true')
     args = parser.parse_args()
-
-    expected = lock_value('OLLAMA_VERSION')
     version = request('/api/version').get('version')
     print('version:', version)
-    if version != expected:
-        raise RuntimeError(f'expected Ollama {expected}, got {version}')
-
+    if version != lock_value('OLLAMA_VERSION'):
+        raise RuntimeError('experimental server is not the locked Ollama version')
     models = request('/api/tags').get('models', [])
     if not any(args.model in (m.get('name'), m.get('model')) for m in models):
-        raise RuntimeError('model not on the EXPERIMENTAL server; pull it there first: '
-                           'OLLAMA_HOST=127.0.0.1:11435 ollama pull ' + args.model)
-
-    body = {'model': args.model, 'prompt': 'Respond with the word OK.', 'stream': False,
-            'keep_alive': '10m', 'options': {'num_predict': 24, 'temperature': 0, 'seed': 42}}
-    response = request('/api/generate', body)
-    if response.get('error') or response.get('done') is not True or not response.get('response'):
-        raise RuntimeError(f'invalid response: {response}')
-    print('generated tokens:', response.get('eval_count'))
-    print('generated text:', repr(response['response'][:160]))
-
+        raise RuntimeError('model absent from experimental server; pull with OLLAMA_HOST=127.0.0.1:11435')
+    body = {'model': args.model, 'prompt': 'Respond with the word OK.',
+            'think': False, 'stream': False, 'keep_alive': '10m',
+            'options': {'num_predict': 128, 'temperature': 0, 'seed': 42}}
+    reply = request('/api/generate', body)
+    validate_generation(reply)
+    print('generated tokens:', reply.get('eval_count'))
+    print('generated text:', repr(reply.get('response', '')[:160]))
+    if reply.get('thinking') and not reply.get('response'):
+        print('NOTE: thinking-only reply; API generation passed, response text not validated')
     ps = docker_exec('ollama ps')
     print('ollama ps:\n' + ps)
     if args.require_full_offload and '100% GPU' not in ps:
         raise RuntimeError('100% GPU offload not confirmed')
-
-    # Which libraries did the running llama-server actually map?
-    maps = docker_exec(
-        'for d in /proc/[0-9]*; do '
-        'grep -qa llama-server "$d/cmdline" 2>/dev/null && cat "$d/maps"; '
-        'done | grep -E "libggml-hip|librocblas|libamdhip64" | sed "s/.* //" | sort -u')
+    maps = docker_exec('for d in /proc/[0-9]*; do grep -qa llama-server "$d/cmdline" 2>/dev/null && cat "$d/maps"; done | grep -E "libggml-hip|librocblas|libamdhip64" | sed "s/.* //" | sort -u')
     print('runner libraries:\n' + maps)
     for lib in ('libggml-hip.so', 'librocblas.so.5'):
         paths = [p for p in maps.split() if lib in p]
-        if not paths:
-            raise RuntimeError(f'{lib} not mapped by llama-server (CPU fallback?)')
+        if not paths: raise RuntimeError(f'{lib} not mapped by llama-server (CPU fallback?)')
         if any(not p.startswith(RUNNER_DIR) for p in paths):
             raise RuntimeError(f'{lib} loaded from outside {RUNNER_DIR}: {paths}')
-
-    logs = subprocess.run(['docker', 'logs', CONTAINER], text=True, capture_output=True)
+    logs = subprocess.run(['docker', 'logs', CONTAINER], text=True, capture_output=True, check=True)
     if 'gfx906' not in logs.stdout + logs.stderr:
-        raise RuntimeError('server log does not mention a gfx906 device')
-    print('GPU smoke test passed. Long context, tool calling and output equivalence are separate tests.')
+        raise RuntimeError('server log does not mention gfx906 device')
+    print('GPU smoke test passed; long context and Hermes tool calling remain separate tests.')
 
 
 if __name__ == '__main__':
