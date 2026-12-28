@@ -1,23 +1,63 @@
 #!/usr/bin/env bash
+# Build libggml-hip.so for gfx906 the way upstream builds its rocm_v7_2 runner,
+# then stage it with its ROCm 7.2.1 runtime dependencies under
+# <out>/lib/ollama/rocm_v7_2. Runs inside the hip-builder stage only.
+# rocBLAS is swapped for the gfx906 source build afterwards (overlay-rocblas.sh).
 set -Eeuo pipefail
-src="${1:?Ollama source required}"; out="${2:?output directory required}"
-cd "$src"
-# FetchContent pins and Ollama's own source dependencies are managed by its CMake tree.
-# CMake target names can change between versions; fail rather than grab another backend.
-cmake -S . -B /work/hip-build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_HIP_COMPILER=/opt/rocm/llvm/bin/clang++ \
-  -DCMAKE_HIP_ARCHITECTURES=gfx906 \
-  -DAMDGPU_TARGETS=gfx906 \
-  -DGGML_HIP=ON -DGGML_CUDA=OFF \
-  -DGGML_VULKAN=OFF -DGGML_NATIVE=OFF
-cmake --build /work/hip-build --target ollama-local --parallel "${BUILD_JOBS:-4}"
-mapfile -d '' candidates < <(find /work/hip-build -type f -name libggml-hip.so -print0)
-if (( ${#candidates[@]} != 1 )); then
-  printf 'ERROR: Expected exactly one source-built libggml-hip.so, found %d. Check Ollama CMake target/layout.\n' "${#candidates[@]}" >&2
+ollama_src="${1:?Ollama source directory required}"
+llama_src="${2:?llama.cpp source directory required}"
+out="${3:?output prefix required}"
+targets="${AMDGPU_TARGETS:?AMDGPU_TARGETS required}"
+jobs="${BUILD_JOBS:-$(nproc)}"
+patch_dir=/work/patches/llama.cpp
+build_dir="$ollama_src/build/llama-server-rocm_v7_2"
+runner_dir="$out/lib/ollama/rocm_v7_2"
+
+# Reviewed gfx906 patches (none in r1) go on top of the locked llama.cpp before
+# Ollama's own compat patch, which CMake applies during configure.
+shopt -s nullglob
+for p in "$patch_dir"/*.patch; do
+  echo "Applying $(basename "$p")"
+  git -C "$llama_src" apply --check "$p"
+  git -C "$llama_src" apply "$p"
+done
+shopt -u nullglob
+
+cd "$ollama_src"
+# rocm_v7_2_user_arch is upstream's preset for a custom architecture list.
+# FETCHCONTENT_SOURCE_DIR_LLAMA_CPP uses the locked checkout instead of a
+# network fetch of the tag; upstream's CMake still applies its compat patch.
+cmake -S llama/server --preset rocm_v7_2_user_arch \
+  -DAMDGPU_TARGETS="$targets" \
+  -DFETCHCONTENT_SOURCE_DIR_LLAMA_CPP="$llama_src"
+grep -q "^AMDGPU_TARGETS:.*=${targets}\$" "$build_dir/CMakeCache.txt" || {
+  echo "ERROR: AMDGPU_TARGETS in CMake cache is not exactly ${targets}" >&2; exit 1; }
+cmake --build "$build_dir" --target ggml-hip --parallel "$jobs"
+cmake --install "$build_dir" --component llama-server --strip --prefix "$out"
+
+[[ -f "$runner_dir/libggml-hip.so" ]] || {
+  echo "ERROR: $runner_dir/libggml-hip.so was not installed" >&2
+  find "$out" -maxdepth 4 >&2 || true
   exit 1
+}
+[[ -e "$runner_dir/librocblas.so.5" ]] || {
+  echo 'ERROR: rocBLAS ABI 5 (librocblas.so.5) was not bundled' >&2; exit 1; }
+
+# Code objects inside the backend must be gfx906 only.
+if command -v roc-obj-ls >/dev/null 2>&1; then
+  archs="$(roc-obj-ls "$runner_dir/libggml-hip.so" 2>/dev/null | grep -o 'gfx[0-9a-f]*' | sort -u | tr '\n' ' ' || true)"
+  echo "libggml-hip.so code objects: ${archs:-<none listed>}"
+  if [[ -n "$archs" && "$archs" != "gfx906 " ]]; then
+    echo "ERROR: expected only gfx906 code objects, found: $archs" >&2; exit 1
+  fi
+else
+  echo 'WARNING: roc-obj-ls not found; code object architecture not checked' >&2
 fi
-mkdir -p "$out"
-install -m 0755 "${candidates[0]}" "$out/libggml-hip.so"
-readelf -d "$out/libggml-hip.so" | grep -E 'SONAME|NEEDED' || true
-# No prebuilt backend is ever imported from the official image.
+
+# The stock ROCm 7.2.1 rocBLAS bundled above has no gfx906 Tensile files; the
+# Dockerfile replaces it with the gfx906 source build (overlay-rocblas.sh).
+[[ -d "$runner_dir/rocblas/library" ]] || {
+  echo "ERROR: $runner_dir/rocblas/library was not bundled" >&2; exit 1; }
+
+ls -l "$runner_dir"
+readelf -d "$runner_dir/libggml-hip.so" | grep -E 'NEEDED|RUNPATH|RPATH'

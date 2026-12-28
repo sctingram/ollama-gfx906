@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
+# Experimental-only container: production container, volume, port and Hermes untouched.
 set -Eeuo pipefail
-image="${IMAGE_TAG:-ollama-gfx906:0.40.21-r1}"
+cd "$(dirname "$0")/.."
+source versions.lock
+image="${IMAGE_TAG:-ollama-gfx906:${OLLAMA_VERSION}-r1}"
 container=ollama-gfx906-test
 volume=ollama_gfx906_models
 port=11435
-if docker container inspect "$container" >/dev/null 2>&1; then
-  echo "Container $container already exists. No action taken." >&2; exit 1
-fi
-if docker ps --format '{{.Names}}' | grep -Fxq ollama-mi50; then
-  echo 'Stable ollama-mi50 detected; it will not be changed. Both containers share GPU memory; test only when stable work is idle.'
-fi
-# Create only the dedicated experimental volume; never mount ollama_models.
+cache="${EXPERIMENT_KV_CACHE_TYPE:-q4_0}"
+fail() { echo "ERROR: $*" >&2; exit 1; }
+case "$cache" in q4_0|q8_0|f16) ;; *) fail "Unsupported EXPERIMENT_KV_CACHE_TYPE: $cache" ;; esac
+[[ "$volume" != ollama_models && "$container" != ollama-mi50 && "$port" != 11434 ]] || fail 'isolation constants changed'
+docker image inspect "$image" >/dev/null 2>&1 || fail "image $image not found locally; build first"
+case "$image" in *xxdoman*|*ollama-mi50*|ollama/ollama*|docker.io/ollama/*) fail "refusing reference/stable image $image" ;; esac
+if docker container inspect "$container" >/dev/null 2>&1; then fail "container $container already exists; nothing changed"; fi
+if [[ -n "$(docker ps -q --filter "publish=${port}")" ]] || { command -v ss >/dev/null && ss -Hltn "sport = :${port}" | grep -q .; }; then fail "port ${port} is already in use"; fi
+if docker ps --format '{{.Names}}' | grep -Fxq ollama-mi50; then echo 'Production ollama-mi50 remains untouched. Test MI50 only while it is idle.'; fi
+declare -A gids=()
+for dev in /dev/kfd /dev/dri/renderD*; do [[ -e "$dev" ]] && gids["$(stat -c %g "$dev")"]=1; done
+group_args=()
+for g in "${!gids[@]}"; do group_args+=(--group-add "$g"); done
 docker volume create "$volume" >/dev/null
-docker run -d --name "$container" --restart=no \
-  --device=/dev/kfd --device=/dev/dri \
-  --group-add 991 \
-  --mount "type=volume,source=$volume,target=/models" \
-  -p "127.0.0.1:${port}:11434" \
-  "$image"
-printf 'Experimental Ollama: http://127.0.0.1:%s\n' "$port"
+docker run -d --pull never --name "$container" --restart=no \
+  --device=/dev/kfd --device=/dev/dri "${group_args[@]}" \
+  --mount "type=volume,source=${volume},target=/models" \
+  -e "OLLAMA_KV_CACHE_TYPE=$cache" \
+  -p "127.0.0.1:${port}:11434" "$image"
+printf 'Experimental Ollama http://127.0.0.1:%s; KV cache=%s. Production unchanged.\n' "$port" "$cache"

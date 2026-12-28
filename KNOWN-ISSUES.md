@@ -1,40 +1,14 @@
-# r1 unverified gates and limitations
+# Known issues / release gates — experimental Ollama 0.40.26
 
-1. **No host Docker or MI50 GPU in the execution environment.** Neither image
-   construction nor GPU boot, smoke tests, Qwen4, 262K context, or 54.4 tok/s
-   equivalence was measured by this project. Offline unit tests pass only.
-2. **No upstream source checkout in this environment.** Outbound git/curl
-   access to GitHub was denied here. Upstream v0.40.21 CMake target
-   `ollama-local` and layout are chosen from documented Ollama build patterns,
-   but must be checked against the exact locked commit on your builder. The
-   build script fails closed if the backend does not appear at the expected
-   location. `GGML_HIP=ON` and HIP gfx906 flags may require adaptation to the
-   exact Ollama tree.
-3. **ROCm support gap.** Modern ROCm may lack required gfx906 Tensile logic
-   even when the compiler accepts `gfx906`; `-a gfx906` alone does not prove
-   generated GEMM support or equivalence to the 156 working kernel files.
-   If the 7.2 source refuses the target or fails to generate kernels, add a
-   reviewed, version-pinned source patch and numerical GEMM regression tests.
-4. **ROCm library footprint.** The complete ROCm developer image is large and
-   unsuitable for minimized deployment. r1 retains it to prioritize ABI
-   alignment and debugging before footprint optimization.
-5. **ABI and runtime.** Static linkage checks are necessary, not sufficient:
-   verify loaded `libggml-base.so`, `libllama.so`, `librocblas.so.5`, and HSA
-   support on the actual MI50. The reference `ldd` missing `libggml-base`
-   was a search-path issue (`/usr/lib/ollama` contains it).
-6. **Reproducibility boundary.** Full Git source commits and Docker manifest
-   digests are locked, but the build currently uses unpinned apt, pip,
-   compiler-visible transitive downloads and upstream CMake FetchContent.
-   A matching lock is a repeatable input, not a bitwise reproducible artifact.
-   Capture a complete build log, dependency versions, `docker image inspect`,
-   resulting image digest, and all generated hashes when the first build works.
-   Pin or mirror transitive dependencies in a subsequent revision.
-7. **No patch presumption.** The older SOLVE_TRI CPU fallback may or may not
-   be appropriate for v0.40.21; do not apply without a failing test.
-8. **Isolation is storage/network/config only.** Both containers share the
-   physical GPU; test only after the stable model is idle.
-9. **No license grant.** Upstream license and distribution conditions remain
-   in force for binary images and source-derived libraries.
-10. **Scope of acceptance:** The static image validator checks the HIP library
-    links to ABI-5 rocBLAS **at the custom `/opt/gfx906/lib` path**. It cannot
-    prove numerical correctness, that Qwen4 runs, or that a GPU was used.
+**Status corrected:** The user successfully built Ollama 0.40.26 on the MI50 and ran Qwen4 with `100% GPU` offload. This is no longer an unbuilt, untested upgrade. The detailed [REPRODUCE.md](REPRODUCE.md) records the commands, code path, exact test results and verification.
+
+1. **Host-specific evidence.** The user reported warmed 512-token Qwen4 throughput **59.3038 tok/s**, and **55.9074 tok/s** over three completed 2048-token runs (two warm). Another host has not been tested. Configuring context to 262144 is not evidence that an actual 262K-token prompt completed. Hermes tool/function calling and long-term stability remain separate gates.
+2. **Performance comparisons are not controlled A/B.** Previous custom 0.40.21: **55.93 tok/s** warmed 512-token benchmark; historical xxDoman 0.40.21: **54.41 tok/s**. Separate sessions and unknown historical thinking mode prevent a causal speedup claim. The 512/2048 tests use different prompts. Use identical prompt, model digest, settings and idle conditions for true A/B.
+3. **Dependency reproducibility is partial.** The official 0.40.26 Docker image digest and other base image checksums are now populated in `versions.lock`; the former unresolved-digest status is obsolete. `scripts/resolve-locks.sh --check` verifies them. Some OS and Python dependencies are still not fully pinned. Keep build logs and image/payload hashes; a rebuild is not promised to be byte-identical.
+4. **Custom gfx906 libraries are essential.** Stock ROCm 7.2.1 rocBLAS lacks gfx906 Tensile kernels; custom source-built rocBLAS 5.2.0 is overlaid with the source-built HIP backend. Check code objects, mapping, ROCm logs, offload, and real inference after each revision. The number of Tensile files and `roc-obj-ls` output can vary by toolchain.
+5. **Completion is not token limit.** An initial `--predict 2048` run naturally stopped at **577** output tokens. The corrected long prompt reached 2048 on all three user-reported runs. `tests/benchmark.py` records `full_length` and `early_stop`, but the current `warmed_mean_tps` still includes early stops if any; verify each run before calling a summary sustained 2048-token throughput. It does not save a prompt fingerprint; retain Git commit and script with results.
+6. **Isolation is mandatory.** Experiment: `ollama-gfx906-test`, `ollama_gfx906_models`, `127.0.0.1:11435`. Production: `ollama-mi50`, `ollama_models`, port 11434, Hermes. Do not touch production; GPU VRAM is shared. Stop/remove only the experimental container when changing image or KV cache. Never delete the experimental volume unintentionally.
+7. **Other tuning is unverified.** Alternative `q8_0` and `f16` KV caches may change throughput or exhaust VRAM at 262144 configured context. No MTP speculative decoding improvement has yet been verified. Change one factor at a time.
+8. **Alternate Compose file is stale.** `compose.yaml` still points to `ollama-gfx906:0.40.21-r1`. Use `scripts/run-experimental.sh` for the documented 0.40.26 experiment.
+
+**Remaining gates before production/merge:** actual long-context and Hermès tool-call testing, sustained ROCm stability, repeatable controlled A/B benchmarks, source/image provenance review, and confirmation production remains unaffected under realistic usage. Keep the development PR draft until these are complete.
