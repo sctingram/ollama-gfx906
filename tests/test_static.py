@@ -58,14 +58,13 @@ class Layout(unittest.TestCase):
         dockerfile = text('Dockerfile')
         self.assertIn('OLLAMA_LLM_LIBRARY=rocm_v7_2', dockerfile)
         self.assertIn('/export/lib/ollama/rocm_v7_2/ /usr/lib/ollama/rocm_v7_2/', dockerfile)
-        # Ollama skips runner dirs whose name differs from OLLAMA_LLM_LIBRARY.
         self.assertNotRegex(dockerfile, r'OLLAMA_LLM_LIBRARY=rocm\b(?!_v7_2)')
         self.assertNotIn('/usr/lib/ollama/rocm/', dockerfile)
 
     def test_backend_is_source_built(self):
         dockerfile = text('Dockerfile')
         self.assertNotRegex(dockerfile, r'COPY --from=official\S* /usr/lib/ollama/rocm')
-        self.assertIn('-exec rm -rf {} +', dockerfile)  # official GPU dirs dropped
+        self.assertIn('-exec rm -rf {} +', dockerfile)
         build = text('scripts/build-hip.sh')
         self.assertIn('--preset rocm_v7_2_user_arch', build)
         self.assertIn('--target ggml-hip', build)
@@ -73,8 +72,6 @@ class Layout(unittest.TestCase):
         self.assertIn('--component llama-server', build)
 
     def test_stock_rocblas_is_not_trusted_for_gfx906(self):
-        # Stock ROCm 7.2.1 rocBLAS has no gfx906 Tensile files; build-hip.sh
-        # must not require or prune them, and upstream's gfx90[06] rm is absent.
         build = text('scripts/build-hip.sh')
         self.assertNotIn('ROCm rocBLAS has no gfx906 Tensile files', build)
         self.assertNotIn('-delete', build)
@@ -85,13 +82,12 @@ class Layout(unittest.TestCase):
         self.assertIn('FROM toolchain AS rocblas-builder', dockerfile)
         self.assertIn('https://github.com/ROCm/rocm-libraries.git', dockerfile)
         self.assertIn('"${ROCM_LIBRARIES_COMMIT}"', dockerfile)
-        self.assertIn('= "${ROCM_LIBRARIES_COMMIT}"', dockerfile)  # HEAD verified
+        self.assertIn('= "${ROCM_LIBRARIES_COMMIT}"', dockerfile)
         self.assertIn('= "${MSGPACK_CXX_COMMIT}"', dockerfile)
         self.assertIn('PIP_CONSTRAINT=/work/constraints/tensile-pip.txt', dockerfile)
         self.assertIn('COPY --from=rocblas-builder /opt/rocblas-gfx906/', dockerfile)
         self.assertIn('overlay-rocblas /opt/rocblas-gfx906 /export/lib/ollama/rocm_v7_2', dockerfile)
         self.assertIn('/usr/share/ollama-gfx906/rocblas.sha256', dockerfile)
-        # Overlay runs after the HIP install that bundles the stock rocBLAS.
         self.assertLess(dockerfile.index('build-hip /work/ollama'),
                         dockerfile.index('overlay-rocblas /opt/rocblas-gfx906'))
 
@@ -126,7 +122,7 @@ class Layout(unittest.TestCase):
 class Locks(unittest.TestCase):
     def test_lock_values(self):
         values = lock()
-        self.assertEqual(values['OLLAMA_VERSION'], '0.40.21')
+        self.assertEqual(values['OLLAMA_VERSION'], '0.40.26')
         self.assertEqual(values['OLLAMA_TAG'], 'v' + values['OLLAMA_VERSION'])
         self.assertEqual(values['ROCM_VERSION'], '7.2.1')
         self.assertEqual(values['AMDGPU_TARGETS'], 'gfx906')
@@ -144,10 +140,9 @@ class Locks(unittest.TestCase):
         self.assertEqual(values['ROCM_LIBRARIES_TAG'], 'rocm-' + values['ROCM_VERSION'])
         for key in ('ROCM_LIBRARIES_COMMIT', 'MSGPACK_CXX_COMMIT'):
             self.assertRegex(values[key], r'^[0-9a-f]{40}$')
-        self.assertRegex(values['ROCBLAS_VERSION'], r'^5\.\d+\.\d+$')  # ABI 5
+        self.assertRegex(values['ROCBLAS_VERSION'], r'^5\.\d+\.\d+$')
         self.assertRegex(values['ROCBLAS_GPU_TARGETS'], r'^gfx906(:xnack[+-])?$')
         self.assertRegex(values['TENSILE_PYTHON_VERSION'], r'^3\.\d+$')
-        # Every lock key passed to the build is checked by resolve-locks.sh.
         resolve = text('scripts/resolve-locks.sh')
         for key in ('ROCM_LIBRARIES_TAG', 'ROCM_LIBRARIES_COMMIT', 'ROCBLAS_VERSION',
                     'MSGPACK_CXX_TAG', 'MSGPACK_CXX_COMMIT'):
@@ -160,7 +155,6 @@ class Locks(unittest.TestCase):
         for line in pins:
             self.assertRegex(line, r'^[A-Za-z0-9_.-]+==[0-9][\w.]*$')
             names.add(line.split('==')[0].lower())
-        # shared/tensile/requirements.txt at rocm-7.2.1, plus pip's build backend.
         self.assertTrue({'pyyaml', 'msgpack', 'joblib', 'rich',
                          'setuptools', 'wheel'} <= names)
 
