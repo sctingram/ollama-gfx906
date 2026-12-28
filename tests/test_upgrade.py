@@ -18,7 +18,8 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(lock['ROCM_VERSION'], '7.2.1')
         self.assertEqual(lock['AMDGPU_TARGETS'], 'gfx906')
         self.assertIn(':0.40.26', lock['OFFICIAL_IMAGE'])
-        self.assertNotIn('@sha256:', lock['OFFICIAL_IMAGE'])
+        # After host verification, the official image digest is saved in the lock.
+        self.assertRegex(lock['OFFICIAL_IMAGE'], r'@sha256:[0-9a-f]{64}$')
         self.assertIn('@sha256:', lock['BUILDER_IMAGE'])
         self.assertIn('@sha256:', lock['RUNTIME_IMAGE'])
 
@@ -41,6 +42,11 @@ class Upgrade(unittest.TestCase):
     def test_benchmark_is_explicit(self):
         src = file('tests/benchmark.py')
         for token in ("'think': False", "'100% GPU'", "'comparable': False", "'done_reason'", "'OLLAMA_KV_CACHE_TYPE'"):
+            self.assertIn(token, src)
+
+    def test_benchmark_keeps_actual_token_counts(self):
+        src = file('tests/benchmark.py')
+        for token in ("'generated_tokens': count", "'full_length':", "'early_stop':", "count > predict", "'Write 1000 numbered entries", "'length', 'stop'"):
             self.assertIn(token, src)
 
 if __name__ == '__main__': unittest.main()
